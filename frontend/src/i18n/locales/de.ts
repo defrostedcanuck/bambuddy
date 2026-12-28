@@ -4626,6 +4626,7 @@ export default {
       captchaTitle: 'Bambu Cloud verlangt ein CAPTCHA',
       captchaBody: 'Bambu fordert für Ihr Netzwerk eine CAPTCHA-Prüfung, bevor eine Anmeldung akzeptiert wird, und diese Prüfung lässt sich aus Bambuddy heraus nicht beantworten. E-Mail und Passwort sind nicht das Problem. Die Sperre hängt an Ihrer öffentlichen IP-Adresse und löst sich normalerweise innerhalb weniger Stunden von selbst — wiederholte Versuche verlängern sie. Um sich jetzt anzumelden, verwenden Sie stattdessen ein Zugriffstoken aus einer Browser-Sitzung.',
       useEmail: 'Stattdessen mit E-Mail anmelden',
+      emailCodeInstead: 'Stattdessen Code per E-Mail senden',
       toast: {
         loggedIn: 'Erfolgreich angemeldet',
         codeSent: 'Bestätigungscode an Ihre E-Mail gesendet',

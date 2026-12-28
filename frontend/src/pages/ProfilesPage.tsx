@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Cloud,
   LogIn,
+  Mail,
   LogOut,
   Loader2,
   Settings2,
@@ -156,6 +157,29 @@ export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunctio
     },
   });
 
+  // "Email me a code instead": Bambu emails a sign-in code without a password,
+  // then the usual code step (/cloud/verify) finishes the sign-in.
+  const emailCodeMutation = useMutation({
+    mutationFn: () => api.cloudRequestEmailCode(email, region),
+    onSuccess: (result) => {
+      if (result.needs_verification) {
+        setCaptchaBlocked(false);
+        setVerificationType('email');
+        setTfaKey(null);
+        showToast(t('profiles.login.toast.codeSent'));
+        setStep('code');
+      } else {
+        // The message points to the official Bambu sign-in page for the code.
+        setCaptchaBlocked(result.reason === 'captcha');
+        showToast(result.message, 'error');
+      }
+    },
+    onError: (error: Error) => {
+      setCaptchaBlocked(false);
+      showToast(error.message, 'error');
+    },
+  });
+
   const tokenMutation = useMutation({
     mutationFn: () => api.cloudSetToken(token, region),
     onSuccess: () => {
@@ -172,7 +196,8 @@ export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunctio
     else if (step === 'token') tokenMutation.mutate();
   };
 
-  const isPending = loginMutation.isPending || verifyMutation.isPending || tokenMutation.isPending;
+  const isPending =
+    loginMutation.isPending || verifyMutation.isPending || tokenMutation.isPending || emailCodeMutation.isPending;
 
   return (
     <Card className="max-w-md mx-auto">
@@ -311,7 +336,16 @@ export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunctio
           </div>
 
           {step === 'email' && (
-            <div className="pt-4 border-t border-bambu-dark-tertiary">
+            <div className="pt-4 border-t border-bambu-dark-tertiary space-y-2">
+              <button
+                type="button"
+                onClick={() => emailCodeMutation.mutate()}
+                disabled={isPending || !email.trim()}
+                className="text-sm text-bambu-gray hover:text-white flex items-center gap-2 transition-colors disabled:opacity-50 disabled:hover:text-bambu-gray"
+              >
+                <Mail className="w-4 h-4" />
+                {t('profiles.login.emailCodeInstead')}
+              </button>
               <button
                 type="button"
                 onClick={() => setStep('token')}

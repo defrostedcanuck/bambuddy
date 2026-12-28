@@ -4613,6 +4613,7 @@ export default {
       captchaTitle: 'Bambu Cloud richiede un CAPTCHA',
       captchaBody: 'Bambu sta richiedendo un CAPTCHA alla tua rete prima di accettare un accesso, e la verifica non può essere completata da Bambuddy. Email e password non sono il problema. Il blocco è legato al tuo indirizzo IP pubblico e di solito si risolve da solo entro qualche ora; riprovare di continuo lo prolunga. Per accedere subito, usa invece un token di accesso preso da una sessione del browser.',
       useEmail: 'Accedi con email invece',
+      emailCodeInstead: 'Inviami invece un codice via email',
       toast: {
         loggedIn: 'Accesso riuscito',
         codeSent: 'Codice di verifica inviato via email',

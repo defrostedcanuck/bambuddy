@@ -4688,6 +4688,7 @@ errors: {
       captchaTitle: 'Bambu Cloud begär en CAPTCHA',
       captchaBody: 'Bambu utmanar ditt nätverk innan det accepterar en inloggning, och utmaningen kan inte besvaras från Bambuddy. Ditt e-post och lösenord är inte problemet. Blockeringen är kopplad till din offentliga IP-adress och brukar lösa sig själv inom några timmar — upprepade försök gör att den varar längre. För att logga in nu, använd en åtkomsttoken från en webbläsarsession istället.',
       useEmail: 'Logga in med e-post istället',
+      emailCodeInstead: 'Skicka en kod via e-post istället',
       toast: {
         loggedIn: 'Inloggad',
         codeSent: 'Verifieringskod skickad till din e-post',

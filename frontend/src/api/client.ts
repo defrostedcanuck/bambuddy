@@ -1949,6 +1949,10 @@ export interface CloudAuthStatus {
   region?: 'global' | 'china' | null;
   /** A token is stored but Bambu no longer accepts it — tell the user why the login form is back. */
   sign_in_expired?: boolean;
+  /** When Bambu said the token expires (ISO, UTC); null when unknown. */
+  token_expires_at?: string | null;
+  /** True from a week before token_expires_at. */
+  token_expires_soon?: boolean;
 }
 
 export interface CloudLoginResponse {
@@ -7357,6 +7361,11 @@ export const api = {
     request<CloudLoginResponse>('/cloud/login', {
       method: 'POST',
       body: JSON.stringify({ email, password, region }),
+    }),
+  cloudRequestEmailCode: (email: string, region: string = 'global') =>
+    request<CloudLoginResponse>('/cloud/email-code', {
+      method: 'POST',
+      body: JSON.stringify({ email, region }),
     }),
   cloudVerify: (email: string, code: string, tfaKey?: string, region: string = 'global') =>
     request<CloudLoginResponse>('/cloud/verify', {

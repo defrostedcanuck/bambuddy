@@ -28,11 +28,30 @@ CLOUD_REGION_KEY = "bambu_cloud_region"
 # Global (auth-disabled) counterpart of ``User.cloud_token_invalid_at``. Stores
 # an ISO timestamp; absent/empty means "not known to be dead".
 CLOUD_TOKEN_INVALID_KEY = "bambu_cloud_token_invalid_at"
+# Global (auth-disabled) counterpart of ``User.cloud_token_expires_at``: an ISO
+# UTC timestamp of when Bambu said the token expires; absent means unknown.
+CLOUD_TOKEN_EXPIRES_KEY = "bambu_cloud_token_expires_at"
 
 
 def _normalise_region(region: str | None) -> str:
     """Treat NULL/empty as 'global' for legacy rows that predate the region column."""
     return region if region in ("global", "china") else "global"
+
+
+async def get_cloud_token_expiry(db: AsyncSession, user: User | None = None) -> datetime | None:
+    """When the stored Bambu token expires (aware UTC), or None when unknown."""
+    if user is not None:
+        value = user.cloud_token_expires_at
+    else:
+        result = await db.execute(select(Settings).where(Settings.key == CLOUD_TOKEN_EXPIRES_KEY))
+        row = result.scalar_one_or_none()
+        try:
+            value = datetime.fromisoformat(row.value) if row and row.value else None
+        except ValueError:
+            value = None
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 async def is_cloud_token_invalid(db: AsyncSession, user: User | None = None) -> bool:

@@ -66,6 +66,7 @@ class EventType(str, Enum):
     PASSWORD_RESET_IP = "password_reset_ip"
     CONNECT_TOKEN_CLIENT = "connect_client"
     CONNECT_TOKEN_IP = "connect_ip"
+    CLOUD_EMAIL_CODE_SEND = "cloud_email_code_send"  # Bambu Cloud "email me a code"
 
 
 class AuthEphemeralToken(Base):

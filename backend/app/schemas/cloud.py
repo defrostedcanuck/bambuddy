@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -10,6 +11,13 @@ class CloudLoginRequest(BaseModel):
 
     email: str = Field(..., description="Bambu Lab account email")
     password: str = Field(..., description="Account password")
+    region: Region = Field(default="global", description="Region: 'global' or 'china'")
+
+
+class CloudEmailCodeRequest(BaseModel):
+    """Request a Bambu Cloud sign-in code by email, without a password."""
+
+    email: str = Field(..., description="Bambu Lab account email")
     region: Region = Field(default="global", description="Region: 'global' or 'china'")
 
 
@@ -48,6 +56,11 @@ class CloudAuthStatus(BaseModel):
     # "never signed in" render the login form, but only this one warrants
     # telling the user why it came back.
     sign_in_expired: bool = False
+    # When Bambu said the token expires (from the login's ``expiresIn``), so the
+    # UI can warn before it does. None when unknown, e.g. a pasted token.
+    token_expires_at: datetime | None = None
+    # True from a week before ``token_expires_at``.
+    token_expires_soon: bool = False
 
 
 class CloudTokenRequest(BaseModel):

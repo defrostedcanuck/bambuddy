@@ -4613,6 +4613,7 @@ export default {
       captchaTitle: 'Bambu Cloud 要求進行 CAPTCHA 驗證',
       captchaBody: 'Bambu 在接受登入之前要求你的網路通過 CAPTCHA 驗證，而該驗證無法在 Bambuddy 中完成。這與你的電子郵件和密碼無關。限制與你的公開 IP 位址綁定，通常幾小時後會自動解除；反覆重試只會延長限制。若要立即登入，請改用從瀏覽器工作階段取得的存取權杖。',
       useEmail: '改用信箱登入',
+      emailCodeInstead: '改用信箱接收驗證碼',
       toast: {
         loggedIn: '登入成功',
         codeSent: '驗證碼已傳送到您的信箱',

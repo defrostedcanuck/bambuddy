@@ -4658,6 +4658,7 @@ export default {
       captchaTitle: 'Bambu Cloud vyžaduje CAPTCHA',
       captchaBody: 'Bambu ověřuje vaši síť dříve, než přijme přihlášení, a na tuto výzvu nelze z Bambuddy odpovědět. Problém není ve vašem e-mailu ani hesle. Blokace je vázaná na vaši veřejnou IP adresu a obvykle sama zmizí během několika hodin – opakované pokusy ji prodlužují. Chcete-li se přihlásit hned, použijte přístupový token z relace v prohlížeči.',
       useEmail: 'Přihlásit se místo toho e-mailem',
+      emailCodeInstead: 'Místo toho mi pošlete kód e-mailem',
       toast: {
         loggedIn: 'Přihlášení proběhlo úspěšně',
         codeSent: 'Ověřovací kód byl odeslán na váš e-mail',

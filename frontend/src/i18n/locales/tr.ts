@@ -4629,6 +4629,7 @@ export default {
       captchaTitle: 'Bambu Cloud CAPTCHA istiyor',
       captchaBody: 'Bambu, oturum açmayı kabul etmeden önce ağınızdan CAPTCHA doğrulaması istiyor ve bu doğrulama Bambuddy üzerinden yanıtlanamaz. Sorun e-postanız veya parolanız değil. Engel genel IP adresinize bağlıdır ve genellikle birkaç saat içinde kendiliğinden kalkar; sürekli yeniden denemek süreyi uzatır. Şimdi oturum açmak için tarayıcı oturumundan alınan bir erişim belirteci kullanın.',
       useEmail: 'E-posta ile giriş yap',
+      emailCodeInstead: 'Bunun yerine bana e-postayla kod gönder',
       toast: {
         loggedIn: 'Başarıyla giriş yapıldı',
         codeSent: 'Doğrulama kodu e-postanıza gönderildi',

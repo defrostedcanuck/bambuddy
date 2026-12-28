@@ -4658,6 +4658,7 @@ export default {
       captchaTitle: 'Bambu Cloud is asking for a CAPTCHA',
       captchaBody: 'Bambu is challenging your network before it will accept a sign-in, and the challenge cannot be answered from Bambuddy. Your email and password are not the problem. The block is tied to your public IP address and normally clears by itself within a few hours — retrying repeatedly makes it last longer. To sign in now, use an access token from a browser session instead.',
       useEmail: 'Login with email instead',
+      emailCodeInstead: 'Email me a code instead',
       toast: {
         loggedIn: 'Logged in successfully',
         codeSent: 'Verification code sent to your email',
