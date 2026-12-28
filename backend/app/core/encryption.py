@@ -236,3 +236,21 @@ def mfa_decrypt(value: str) -> str:
             "Key rotation is not currently supported — restore the previous key "
             "or have users re-enroll."
         ) from exc
+
+
+def encrypt_optional(value: str | None) -> str | None:
+    """``mfa_encrypt`` for nullable columns: ``None`` and ``""`` stay as they are,
+    so "no credential" still reads as NULL/empty in queries."""
+    if not value:
+        return value
+    return mfa_encrypt(value)
+
+
+def decrypt_optional(stored: str | None) -> str | None:
+    """``mfa_decrypt`` for nullable columns: ``None`` and ``""`` stay as they are.
+
+    Raises ``RuntimeError`` (never returns the ciphertext) when the value was
+    encrypted under a key that is no longer configured."""
+    if not stored:
+        return stored
+    return mfa_decrypt(stored)

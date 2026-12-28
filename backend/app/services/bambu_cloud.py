@@ -794,8 +794,11 @@ class BambuCloudService:
                 },
             )
 
+            # Never the body: a successful answer carries the access token.
             logger.debug(
-                f"TOTP verify response: status={response.status_code}, body={response.text[:200] if response.text else '(empty)'}"
+                "TOTP verify response: status=%s, bodyLength=%s",
+                response.status_code,
+                len(response.text) if response.text else 0,
             )
 
             if self._note_captcha(response, web_origin):

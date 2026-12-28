@@ -24,6 +24,7 @@ from backend.app.core.auth import (
     security,
 )
 from backend.app.core.database import get_db
+from backend.app.core.encryption import encrypt_optional
 from backend.app.core.permissions import Permission
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.api_key import APIKey
@@ -221,7 +222,12 @@ async def store_token(db: AsyncSession, token: str, email: str, region: str, use
         await db.execute(
             update(User)
             .where(User.id == user.id)
-            .values(cloud_token=token, cloud_email=email, cloud_region=region, cloud_token_invalid_at=None)
+            .values(
+                _cloud_token_enc=encrypt_optional(token),
+                cloud_email=email,
+                cloud_region=region,
+                cloud_token_invalid_at=None,
+            )
         )
         await db.commit()
         return
@@ -257,7 +263,7 @@ async def clear_token(db: AsyncSession, user: User | None = None) -> None:
         await db.execute(
             update(User)
             .where(User.id == user.id)
-            .values(cloud_token=None, cloud_email=None, cloud_region=None, cloud_token_invalid_at=None)
+            .values(_cloud_token_enc=None, cloud_email=None, cloud_region=None, cloud_token_invalid_at=None)
         )
         await db.commit()
         return
@@ -314,7 +320,8 @@ async def migrate_user_cloud_token_to_global(db: AsyncSession, user: User) -> bo
     worse than leaving this admin to re-link. Does **not** commit. Returns True
     when a token was actually migrated.
     """
-    if not user.cloud_token:
+    token = user.cloud_token
+    if not token:
         return False
 
     existing, _, _ = await get_stored_token(db, None)
@@ -322,7 +329,7 @@ async def migrate_user_cloud_token_to_global(db: AsyncSession, user: User) -> bo
         return False
 
     for key, value in [
-        (CLOUD_TOKEN_KEY, user.cloud_token),
+        (CLOUD_TOKEN_KEY, token),
         (CLOUD_EMAIL_KEY, user.cloud_email),
         (CLOUD_REGION_KEY, _normalise_region(user.cloud_region)),
     ]:

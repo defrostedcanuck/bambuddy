@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.cloud import _cloud_api_key_gate, cloud_caller
 from backend.app.core.database import get_db
+from backend.app.core.encryption import encrypt_optional
 from backend.app.core.permissions import Permission
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
@@ -322,7 +323,7 @@ async def _persist_tokens(
             update(User)
             .where(User.id == user.id)
             .values(
-                orca_cloud_token=access_token,
+                _orca_cloud_token_enc=encrypt_optional(access_token),
                 orca_cloud_refresh_token=refresh_token,
                 orca_cloud_expires_at=expires_at,
                 orca_cloud_email=email,
@@ -363,7 +364,7 @@ async def _persist_rotated_tokens(
             update(User)
             .where(User.id == user.id)
             .values(
-                orca_cloud_token=access_token,
+                _orca_cloud_token_enc=encrypt_optional(access_token),
                 orca_cloud_refresh_token=refresh_token,
                 orca_cloud_expires_at=expires_at,
             )
@@ -387,7 +388,7 @@ async def _clear_credentials(db: AsyncSession, user: User | None) -> None:
             update(User)
             .where(User.id == user.id)
             .values(
-                orca_cloud_token=None,
+                _orca_cloud_token_enc=None,
                 orca_cloud_refresh_token=None,
                 orca_cloud_expires_at=None,
                 orca_cloud_email=None,
