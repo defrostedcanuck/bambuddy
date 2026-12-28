@@ -42,6 +42,8 @@ export interface SlotPickerOption {
   subtype?: string | null;
   /** Muted suffix after the label — remaining grams, FTS inlet badge. */
   meta?: string;
+  /** Small badge in front of the label, e.g. the nozzle a slot feeds (#4119). */
+  badge?: { text: string; title: string };
   /** Shown in the dropdown row so two similar colours can be told apart by
    *  their hex rather than by two names that resolved the same way. */
   hex?: string | null;
@@ -80,6 +82,10 @@ interface SlotPickerProps {
   /** Tooltip for the exact-match marker. */
   exactMatchLabel?: string;
 }
+
+// The same look as the L/R nozzle badge on the filament row beside the picker.
+const BADGE_CLASS =
+  'inline-flex items-center justify-center w-3.5 h-3.5 rounded text-[9px] font-bold leading-none bg-bambu-gray/20 text-bambu-gray shrink-0';
 
 const SWATCH_CLASS = 'w-3 h-3';
 /** Gap kept between the open list and the screen's left and right edges. */
@@ -238,6 +244,13 @@ export function SlotPicker({
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   }, [open, activeIndex, listId]);
 
+  const renderBadge = (row: SlotPickerOption) =>
+    row.badge ? (
+      <span className={BADGE_CLASS} title={row.badge.title} data-testid="slot-badge">
+        {row.badge.text}
+      </span>
+    ) : null;
+
   const renderSwatch = (row: SlotPickerOption) =>
     row.rgba ? (
       <FilamentSwatch
@@ -282,6 +295,7 @@ export function SlotPicker({
       }${row.disabled ? ' opacity-40 cursor-not-allowed' : ''}`}
     >
       {renderSwatch(row)}
+      {renderBadge(row)}
       {/* No title of its own on a disabled row: the label fills most
           of the row, and its title would hide the row's reason. */}
       <span className="flex-1 min-w-0 truncate" title={row.disabled ? undefined : row.label}>
@@ -320,6 +334,7 @@ export function SlotPicker({
         className={`flex-1 min-w-0 flex items-center gap-1.5 px-2 py-1 rounded border text-xs bg-bambu-dark-secondary text-left focus:outline-none focus:ring-1 focus:ring-bambu-green disabled:opacity-50 ${className}`}
       >
         {renderSwatch(selected)}
+        {renderBadge(selected)}
         <span className="flex-1 min-w-0 truncate">
           {selected.label}
           {selected.meta ? <span className="text-bambu-gray">{selected.meta}</span> : null}

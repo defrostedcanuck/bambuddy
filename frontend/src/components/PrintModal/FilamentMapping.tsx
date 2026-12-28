@@ -284,6 +284,17 @@ export function FilamentMapping({
   const ftsInletForAms = (amsId: number): 'A' | 'B' | null =>
     (ftsInstalled && amsSwitchInlet?.[String(amsId)]) || null;
 
+  // Which nozzle a slot feeds, as the L/R badge on the filament row shows the
+  // nozzle the slicer planned (#4119): only on a two-nozzle printer without a
+  // Track Switch (with one, the [L]/[R] inlet letter is what a slot has), and
+  // not for an external spool, whose label already says Ext-L / Ext-R.
+  const slotNozzleBadge = (f: { isExternal: boolean; extruderId?: number }) =>
+    ftsInstalled || f.isExternal || f.extruderId == null
+      ? undefined
+      : f.extruderId === 1
+        ? { text: t('printModal.leftNozzle'), title: t('printModal.leftNozzleTooltip') }
+        : { text: t('printModal.rightNozzle'), title: t('printModal.rightNozzleTooltip') };
+
   // Every filament for this print sitting behind one inlet is the case worth
   // flagging. Bambu's own guidance: a change between two filaments on the same
   // inlet has to retract the old one all the way back to its AMS before the new
@@ -580,6 +591,7 @@ export function FilamentMapping({
                         value: String(f.globalTrayId),
                         label: `${f.label}: ${f.spoolName || f.traySubBrands || f.type} (${f.colorName})`,
                         meta: `${remainingLabel}${ftsBadge}`,
+                        badge: slotNozzleBadge(f),
                         rgba: f.color,
                         extraColors: f.extraColors,
                         effectType: f.effectType,
