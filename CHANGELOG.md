@@ -2,6 +2,11 @@
 
 All notable changes to Bambuddy will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Signed webhook notifications (#4144)** — The webhook provider's static Authorization header told a receiver that the caller knew a shared value, not that this body came from Bambuddy just now. A webhook can now have a **signing secret**: **Create secret** in the provider's dialog (or `POST /notifications/{id}/signing-secret`) shows it once, **New secret** replaces it and **Stop signing** removes it. With one, every delivery carries `X-Bambuddy-Event-Id` (one id per event, the same on each attempt), `X-Bambuddy-Timestamp` (Unix seconds) and `X-Bambuddy-Signature` (`v1=` and the hex HMAC-SHA256 of `{timestamp}.{raw body}`); the dialog's **Test** is signed too. A signed delivery that cannot reach the receiver or gets 429 or 5xx is tried twice more, after 1 and 3 seconds, with the same event id. The secret is stored encrypted like the two-factor and SSO secrets and never logged; a provider reports only `has_signing_secret`. Without a secret, webhooks are sent exactly as before. Verification snippets are in `docs/webhook-signing.md`.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added

@@ -335,6 +335,9 @@ class NotificationProviderResponse(NotificationProviderBase):
         return data
 
     id: int
+    # Webhook only (#4144): whether its deliveries are signed. The secret
+    # itself is only in the response that made it.
+    has_signing_secret: bool = False
     last_success: datetime | None = None
     last_error: str | None = None
     last_error_at: datetime | None = None
@@ -399,6 +402,12 @@ class NotificationTestResponse(BaseModel):
 
     success: bool
     message: str
+
+
+class WebhookSigningSecretResponse(BaseModel):
+    """A webhook's new signing secret (#4144). Shown this once: store it now."""
+
+    signing_secret: str
 
 
 # Notification Log schemas

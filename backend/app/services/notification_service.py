@@ -32,10 +32,22 @@ from backend.app.services.email_service import add_required_headers
 from backend.app.services.notify_client import NotifyClient, NotifyError, notify_credentials, notify_supports_photos
 from backend.app.services.print_confirmation import one_tap_url
 from backend.app.services.spool_drying import drying_record, ran_to_term
+from backend.app.services.webhook_signing import (
+    decrypt_secret,
+    encode_body,
+    new_event_id,
+    signature_headers,
+)
 from backend.app.utils.notification_photos import save_notification_photo
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
 logger = logging.getLogger(__name__)
+
+# A signed webhook (#4144) is sent again after these pauses when the receiver
+# cannot be reached or answers 429 or 5xx. Only signed ones: their event id
+# lets the receiver drop a delivery it already has, an unsigned one could act
+# twice.
+_SIGNED_WEBHOOK_RETRY_DELAYS = (1.0, 3.0)
 
 # How long a digest event is kept for: through one failed daily digest, so it
 # goes out with the next one, then dropped (FO-C4).
@@ -456,13 +468,17 @@ class NotificationService:
         config: dict[str, Any],
         db: AsyncSession | None = None,
         attach_photo: bool = True,
+        signing_secret: str | None = None,
     ) -> tuple[bool, str]:
         """Send a test notification to verify configuration.
 
         attach_photo mirrors the provider's own toggle (see _send_to_provider)
         — when set, a bundled sample image stands in for a real snapshot.
+        signing_secret signs a webhook test as its events are signed (#4144).
         """
-        success, message = await self._send_test_notification(provider_type, config, db, attach_photo)
+        success, message = await self._send_test_notification(
+            provider_type, config, db, attach_photo, signing_secret=signing_secret
+        )
         # The text goes back to the caller: an HTTP client refusing a header
         # quotes its value, which may be a credential the caller never sees.
         return success, redact_refused_headers(message) or message
@@ -473,6 +489,7 @@ class NotificationService:
         config: dict[str, Any],
         db: AsyncSession | None,
         attach_photo: bool,
+        signing_secret: str | None = None,
     ) -> tuple[bool, str]:
         if db:
             title, message = await self._build_message_from_template(db, "test", {})
@@ -502,7 +519,13 @@ class NotificationService:
                 if attach_photo and (config.get("payload_format") or "generic").strip() == "slack":
                     photo_url = await self._get_or_build_photo_url(db, image_data, "test")
                 return await self._send_webhook(
-                    config, title, message, image_data=image_data, event_type="test", image_url=photo_url
+                    config,
+                    title,
+                    message,
+                    image_data=image_data,
+                    event_type="test",
+                    image_url=photo_url,
+                    signing_secret=signing_secret,
                 )
             elif provider_type == "homeassistant":
                 photo_url = await self._get_or_build_photo_url(db, image_data, "test") if attach_photo else None
@@ -1235,12 +1258,18 @@ class NotificationService:
         event_type: str | None = None,
         variables: dict | None = None,
         image_url: str | None = None,
+        signing_secret: str | None = None,
+        event_id: str | None = None,
     ) -> tuple[bool, str]:
         """Send notification via generic webhook (POST JSON).
 
         Supports two payload formats:
         - generic: Custom field names with timestamp/source metadata + structured event data
         - slack: Slack/Mattermost compatible format (just {"text": "..."})
+
+        With a ``signing_secret`` the delivery is signed (#4144, see
+        services/webhook_signing.py); ``event_id`` names the event across
+        retries and providers.
         """
         webhook_url = config.get("webhook_url", "").strip()
         auth_header = config.get("auth_header", "").strip()
@@ -1310,6 +1339,10 @@ class NotificationService:
                 headers["Authorization"] = f"Bearer {auth_header}"
 
         client = await self._get_client()
+        if signing_secret:
+            return await self._post_signed_webhook(
+                client, webhook_url, data, headers, signing_secret, event_id or new_event_id()
+            )
         try:
             response = await client.post(webhook_url, json=data, headers=headers)
 
@@ -1319,6 +1352,44 @@ class NotificationService:
                 return False, _opaque_http_failure(response, label="webhook endpoint")
         except Exception as e:
             return False, f"Webhook error: {str(e)}"
+
+    async def _post_signed_webhook(
+        self,
+        client: httpx.AsyncClient,
+        webhook_url: str,
+        data: dict,
+        headers: dict[str, str],
+        signing_secret: str,
+        event_id: str,
+    ) -> tuple[bool, str]:
+        """POST a signed webhook (#4144), trying again on a transport error, 429 or 5xx.
+
+        The body is encoded once, so every attempt signs and sends the same
+        bytes; each attempt has its own timestamp and the same event id.
+        """
+        try:
+            body = encode_body(data)
+        except (TypeError, ValueError) as e:
+            return False, f"Webhook error: {e}"
+        failure = "Webhook error"
+        for delay in (*_SIGNED_WEBHOOK_RETRY_DELAYS, None):
+            attempt_headers = {**headers, **signature_headers(signing_secret, event_id, body)}
+            try:
+                response = await client.post(webhook_url, content=body, headers=attempt_headers)
+            except httpx.TransportError as e:
+                failure = f"Webhook error: {str(e)}"
+            except Exception as e:
+                return False, f"Webhook error: {str(e)}"
+            else:
+                if response.status_code in (200, 201, 202, 204):
+                    return True, "Webhook delivered successfully"
+                failure = _opaque_http_failure(response, label="webhook endpoint")
+                if response.status_code != 429 and response.status_code < 500:
+                    return False, failure
+            if delay is None:
+                break
+            await asyncio.sleep(delay)
+        return False, failure
 
     async def _send_homeassistant(
         self,
@@ -1516,6 +1587,7 @@ class NotificationService:
         photo_cache: dict | None = None,
         printer_id: int | None = None,
         bypass_quiet_hours: bool = False,
+        event_id: str | None = None,
     ) -> tuple[bool, str]:
         """Send notification to a specific provider.
 
@@ -1647,6 +1719,8 @@ class NotificationService:
                     event_type=event_type,
                     variables=variables,
                     image_url=photo_url,
+                    signing_secret=decrypt_secret(provider.webhook_signing_secret),
+                    event_id=event_id,
                 )
             elif provider.provider_type == "homeassistant":
                 # An action sends only its Data object (#2778), so building a
@@ -1809,6 +1883,8 @@ class NotificationService:
         the notification is ALSO queued for the daily digest summary.
         """
         photo_cache: dict = {}
+        # One id for the event, whichever webhook and attempt delivers it (#4144)
+        event_id = new_event_id()
         for provider in providers:
             try:
                 # Always send notification immediately
@@ -1822,6 +1898,7 @@ class NotificationService:
                     variables=variables,
                     photo_cache=photo_cache,
                     printer_id=printer_id,
+                    event_id=event_id,
                 )
 
                 # Also queue for digest if enabled (digest is a summary, not a queue).

@@ -6039,6 +6039,10 @@ async def _run_migrations(conn):
             text("UPDATE notification_providers SET attach_photo = :on WHERE attach_photo IS NULL"), {"on": True}
         )
 
+    # Migration: a webhook's signing secret (#4144). Nullable: no webhook is
+    # signed until a secret is made for it.
+    await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN webhook_signing_secret TEXT")
+
     # Migration: the filament id a slot preset was written with, so the slot
     # card can tell when something else re-configured the slot (#3216).
     # Nullable: existing rows have none and keep being shown as before.

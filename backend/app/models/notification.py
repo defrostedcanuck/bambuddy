@@ -73,6 +73,11 @@ class NotificationProvider(Base):
     # Provider-specific configuration stored as JSON string
     config: Mapped[str] = mapped_column(Text, nullable=False)
 
+    # Webhook only: the secret its deliveries are signed with (#4144), encrypted
+    # like the TOTP and OIDC secrets. Kept out of config: it is never shown
+    # again after it is made, and changing the URL does not need it re-entered.
+    webhook_signing_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # Attach a camera snapshot when one was captured for the event. Defaults
     # True so ntfy/Pushover/Telegram/Discord keep behaving as they always
     # did; this is the opt-out for whoever doesn't want it.

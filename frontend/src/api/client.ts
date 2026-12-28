@@ -3797,6 +3797,9 @@ export interface NotificationProvider {
   daily_digest_time: string | null;
   // Printer filter
   printer_id: number | null;
+  // Webhook only (#4144): whether deliveries are signed. The secret itself
+  // is only in the response that made it.
+  has_signing_secret?: boolean;
   // Status tracking
   last_success: string | null;
   last_error: string | null;
@@ -7925,6 +7928,11 @@ export const api = {
     request<{ message: string }>(`/notifications/${id}`, { method: 'DELETE' }),
   testNotificationProvider: (id: number) =>
     request<NotificationTestResponse>(`/notifications/${id}/test`, { method: 'POST' }),
+  // A webhook's signing secret (#4144): made by the server, returned this once.
+  regenerateWebhookSigningSecret: (id: number) =>
+    request<{ signing_secret: string }>(`/notifications/${id}/signing-secret`, { method: 'POST' }),
+  removeWebhookSigningSecret: (id: number) =>
+    request<NotificationProvider>(`/notifications/${id}/signing-secret`, { method: 'DELETE' }),
   testNotificationConfig: (data: NotificationTestRequest) =>
     request<NotificationTestResponse>('/notifications/test-config', {
       method: 'POST',

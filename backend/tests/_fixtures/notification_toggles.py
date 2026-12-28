@@ -34,7 +34,16 @@ EVENT_TOGGLE_COLUMNS: list[str] = sorted(column.name for column in _EVENT_TOGGLE
 # maps as the on_* toggles. The prefix is a naming convention, not the boundary.
 # What is left out is what the server owns: the key, the timestamps, and the
 # delivery status it records itself.
-_SERVER_OWNED = {"id", "created_at", "updated_at", "last_success", "last_error", "last_error_at"}
+_SERVER_OWNED = {
+    "id",
+    "created_at",
+    "updated_at",
+    "last_success",
+    "last_error",
+    "last_error_at",
+    # Made by POST /notifications/{id}/signing-secret, never sent by a client (#4144)
+    "webhook_signing_secret",
+}
 
 SETTABLE_COLUMNS: list[str] = sorted(
     column.name for column in NotificationProvider.__table__.columns if column.name not in _SERVER_OWNED
