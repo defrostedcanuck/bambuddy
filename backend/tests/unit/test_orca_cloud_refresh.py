@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from backend.app.api.routes.orca_cloud import _SETTINGS_KEYS, _build_authenticated_service
+from backend.app.core.encryption import decrypt_optional
 from backend.app.models.settings import Settings
 from backend.app.services.orca_cloud import OrcaCloudAuthError, OrcaCloudError
 
@@ -122,9 +123,9 @@ class TestSuccessfulRefresh:
 
         assert returned is svc
         result = await db_session.execute(select(Settings).where(Settings.key == _SETTINGS_KEYS["token"]))
-        assert result.scalar_one().value == "oc_ext_new"
+        assert decrypt_optional(result.scalar_one().value) == "oc_ext_new"  # encrypted at rest
         result = await db_session.execute(select(Settings).where(Settings.key == _SETTINGS_KEYS["refresh_token"]))
-        assert result.scalar_one().value == "oc_ext_rt_new"
+        assert decrypt_optional(result.scalar_one().value) == "oc_ext_rt_new"
 
 
 class TestTheClientIsNotLeakedOnFailure:

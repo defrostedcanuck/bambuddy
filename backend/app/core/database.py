@@ -874,6 +874,11 @@ def get_migration_error_count() -> int:
     return _migration_error_count
 
 
+# Settings rows holding cloud credentials for auth-disabled installs; encrypted
+# at rest like the per-user columns (bambu_cloud_credentials / orca_cloud).
+_ENCRYPTED_SETTINGS_KEYS = ("bambu_cloud_token", "orca_cloud_token", "orca_cloud_refresh_token")
+
+
 async def _migrate_encrypt_legacy_secrets() -> None:
     """Re-encrypt OIDC ``client_secret`` and TOTP ``secret`` rows that are still
     stored as plaintext (no ``fernet:`` prefix).
@@ -897,8 +902,9 @@ async def _migrate_encrypt_legacy_secrets() -> None:
     """
     from sqlalchemy import not_, select
 
-    from backend.app.core.encryption import encrypt_optional, is_encryption_active
+    from backend.app.core.encryption import encrypt_optional, is_encryption_active, mfa_encrypt
     from backend.app.models.oidc_provider import OIDCProvider
+    from backend.app.models.settings import Settings
     from backend.app.models.user import User
     from backend.app.models.user_totp import UserTOTP
 
@@ -925,11 +931,20 @@ async def _migrate_encrypt_legacy_secrets() -> None:
             )
             totp_candidates = [(r[0], r[1]) for r in totp_rows.all()]
             user_token_candidates = []
-            for column in (User._cloud_token_enc, User._orca_cloud_token_enc):
+            for column in (User._cloud_token_enc, User._orca_cloud_token_enc, User._orca_cloud_refresh_token_enc):
                 user_rows = await ro.execute(
                     select(User.id).where(column.isnot(None), column != "", not_(column.like("fernet:%")))
                 )
                 user_token_candidates.extend((r[0], column.key) for r in user_rows.all())
+            # Auth-disabled (global) cloud credentials in the settings table.
+            setting_rows = await ro.execute(
+                select(Settings.key).where(
+                    Settings.key.in_(_ENCRYPTED_SETTINGS_KEYS),
+                    Settings.value != "",
+                    not_(Settings.value.like("fernet:%")),
+                )
+            )
+            setting_candidates = [r[0] for r in setting_rows.all()]
     except Exception:
         logger.error("_migrate_encrypt_legacy_secrets: phase 1 read failed", exc_info=True)
         raise  # B3
@@ -1001,6 +1016,18 @@ async def _migrate_encrypt_legacy_secrets() -> None:
                 user_id,
                 exc_info=True,
             )
+            error_count += 1
+
+    for key in setting_candidates:
+        try:
+            async with async_session() as wr:
+                row = (await wr.execute(select(Settings).where(Settings.key == key))).scalar_one_or_none()
+                if row is not None and row.value and not row.value.startswith("fernet:"):
+                    row.value = mfa_encrypt(row.value)
+                    await wr.commit()
+                    token_count += 1
+        except Exception:
+            logger.error("Failed to encrypt setting %s — skipping", key, exc_info=True)
             error_count += 1
 
     _migration_error_count = error_count
@@ -5499,6 +5526,7 @@ async def _run_migrations(conn):
     if not is_sqlite():
         await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN cloud_token TYPE TEXT")
         await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN orca_cloud_token TYPE TEXT")
+        await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN orca_cloud_refresh_token TYPE TEXT")
 
     # Migration: when the stored Bambu Cloud token expires (login ``expiresIn``),
     # so the UI can warn before it does.

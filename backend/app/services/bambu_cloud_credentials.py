@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import async_session
+from backend.app.core.encryption import decrypt_optional
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 
@@ -131,7 +132,8 @@ async def get_stored_token(db: AsyncSession, user: User | None = None) -> tuple[
     )
     settings = {s.key: s.value for s in result.scalars().all()}
     return (
-        settings.get(CLOUD_TOKEN_KEY),
+        # Encrypted at rest like ``User.cloud_token`` (legacy plaintext reads back).
+        decrypt_optional(settings.get(CLOUD_TOKEN_KEY)),
         settings.get(CLOUD_EMAIL_KEY),
         _normalise_region(settings.get(CLOUD_REGION_KEY)),
     )

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes import cloud as cloud_routes
 from backend.app.core.auth import get_password_hash
+from backend.app.core.encryption import decrypt_optional
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.services.bambu_cloud import BambuCloudError
@@ -168,7 +169,8 @@ async def test_disable_auth_migrates_admin_token_to_global(async_client: AsyncCl
     assert resp.status_code == 200, resp.text
 
     rows = await _global_rows(db_session)
-    assert rows[CLOUD_TOKEN_KEY] == "tok-user"
+    # Stored encrypted at rest; decrypts back to the same token.
+    assert decrypt_optional(rows[CLOUD_TOKEN_KEY]) == "tok-user"
     assert rows[CLOUD_REGION_KEY] == "china"
 
     await db_session.refresh(admin)

@@ -101,7 +101,20 @@ class User(Base):
     def orca_cloud_token(self, value: str | None) -> None:
         self._orca_cloud_token_enc = encrypt_optional(value)
 
-    orca_cloud_refresh_token: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
+    # The refresh token is a credential too (it mints new access tokens), so it
+    # is encrypted the same way. TEXT: ciphertext outgrows the old VARCHAR(128).
+    _orca_cloud_refresh_token_enc: Mapped[str | None] = mapped_column(
+        "orca_cloud_refresh_token", Text, nullable=True, default=None
+    )
+
+    @property
+    def orca_cloud_refresh_token(self) -> str | None:
+        return decrypt_optional(self._orca_cloud_refresh_token_enc)
+
+    @orca_cloud_refresh_token.setter
+    def orca_cloud_refresh_token(self, value: str | None) -> None:
+        self._orca_cloud_refresh_token_enc = encrypt_optional(value)
+
     orca_cloud_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     orca_cloud_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     orca_cloud_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)

@@ -257,7 +257,7 @@ async def store_token(
 
     # Fallback: global storage (auth disabled)
     for key, value in [
-        (CLOUD_TOKEN_KEY, token),
+        (CLOUD_TOKEN_KEY, encrypt_optional(token)),
         (CLOUD_EMAIL_KEY, email),
         (CLOUD_REGION_KEY, region),
         (CLOUD_TOKEN_EXPIRES_KEY, expires_at.astimezone(timezone.utc).isoformat() if expires_at else None),
@@ -372,7 +372,7 @@ async def migrate_user_cloud_token_to_global(db: AsyncSession, user: User) -> bo
         return False
 
     for key, value in [
-        (CLOUD_TOKEN_KEY, token),
+        (CLOUD_TOKEN_KEY, encrypt_optional(token)),
         (CLOUD_EMAIL_KEY, user.cloud_email),
         (CLOUD_REGION_KEY, _normalise_region(user.cloud_region)),
         (

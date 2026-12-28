@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.cloud import _cloud_api_key_gate, cloud_caller
 from backend.app.core.database import get_db
-from backend.app.core.encryption import encrypt_optional
+from backend.app.core.encryption import decrypt_optional, encrypt_optional
 from backend.app.core.permissions import Permission
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
@@ -239,8 +239,9 @@ async def _load_credentials(db: AsyncSession, user: User | None) -> _OrcaCredent
 
     result = await db.execute(select(Settings).where(Settings.key.in_(list(_SETTINGS_KEYS.values()))))
     raw = {s.key: s.value for s in result.scalars().all()}
-    creds.token = raw.get(_SETTINGS_KEYS["token"])
-    creds.refresh_token = raw.get(_SETTINGS_KEYS["refresh_token"])
+    # Encrypted at rest like the per-user columns (plaintext legacy rows read back).
+    creds.token = decrypt_optional(raw.get(_SETTINGS_KEYS["token"]))
+    creds.refresh_token = decrypt_optional(raw.get(_SETTINGS_KEYS["refresh_token"]))
     creds.expires_at = _parse_iso(raw.get(_SETTINGS_KEYS["expires_at"]))
     creds.email = raw.get(_SETTINGS_KEYS["email"])
     creds.user_id = raw.get(_SETTINGS_KEYS["user_id"])
@@ -324,7 +325,7 @@ async def _persist_tokens(
             .where(User.id == user.id)
             .values(
                 _orca_cloud_token_enc=encrypt_optional(access_token),
-                orca_cloud_refresh_token=refresh_token,
+                _orca_cloud_refresh_token_enc=encrypt_optional(refresh_token),
                 orca_cloud_expires_at=expires_at,
                 orca_cloud_email=email,
                 orca_cloud_user_id=user_id,
@@ -338,8 +339,8 @@ async def _persist_tokens(
     await _upsert_settings(
         db,
         {
-            _SETTINGS_KEYS["token"]: access_token,
-            _SETTINGS_KEYS["refresh_token"]: refresh_token,
+            _SETTINGS_KEYS["token"]: encrypt_optional(access_token),
+            _SETTINGS_KEYS["refresh_token"]: encrypt_optional(refresh_token),
             _SETTINGS_KEYS["expires_at"]: _iso(expires_at),
             _SETTINGS_KEYS["email"]: email,
             _SETTINGS_KEYS["user_id"]: user_id,
@@ -365,7 +366,7 @@ async def _persist_rotated_tokens(
             .where(User.id == user.id)
             .values(
                 _orca_cloud_token_enc=encrypt_optional(access_token),
-                orca_cloud_refresh_token=refresh_token,
+                _orca_cloud_refresh_token_enc=encrypt_optional(refresh_token),
                 orca_cloud_expires_at=expires_at,
             )
         )
@@ -374,8 +375,8 @@ async def _persist_rotated_tokens(
     await _upsert_settings(
         db,
         {
-            _SETTINGS_KEYS["token"]: access_token,
-            _SETTINGS_KEYS["refresh_token"]: refresh_token,
+            _SETTINGS_KEYS["token"]: encrypt_optional(access_token),
+            _SETTINGS_KEYS["refresh_token"]: encrypt_optional(refresh_token),
             _SETTINGS_KEYS["expires_at"]: _iso(expires_at),
         },
     )
@@ -389,7 +390,7 @@ async def _clear_credentials(db: AsyncSession, user: User | None) -> None:
             .where(User.id == user.id)
             .values(
                 _orca_cloud_token_enc=None,
-                orca_cloud_refresh_token=None,
+                _orca_cloud_refresh_token_enc=None,
                 orca_cloud_expires_at=None,
                 orca_cloud_email=None,
                 orca_cloud_user_id=None,
