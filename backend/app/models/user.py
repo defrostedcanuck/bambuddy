@@ -83,6 +83,9 @@ class User(Base):
     # does not persist the refresh token, so this flag is the *only* record that
     # a stored credential has stopped working (#2562 follow-up).
     cloud_token_invalid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    # When Bambu says ``cloud_token`` expires (UTC, naive), from ``expiresIn`` in
+    # the login response (about 90 days). NULL when unknown, e.g. a pasted token.
+    cloud_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
     # Per-user Orca Cloud credentials. Unlike Bambu Cloud, Orca uses Supabase PKCE
     # with short-lived access tokens (1h) and rotating single-use refresh tokens,

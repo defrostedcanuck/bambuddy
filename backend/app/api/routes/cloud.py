@@ -7,12 +7,13 @@ Handles authentication and profile management with Bambu Cloud.
 import asyncio
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core import database
@@ -28,11 +29,13 @@ from backend.app.core.encryption import encrypt_optional
 from backend.app.core.permissions import Permission
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.api_key import APIKey
+from backend.app.models.auth_ephemeral import AuthRateLimitEvent, EventType
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.cloud import (
     CloudAuthStatus,
     CloudDevice,
+    CloudEmailCodeRequest,
     CloudLoginRequest,
     CloudLoginResponse,
     CloudTokenRequest,
@@ -61,10 +64,12 @@ from backend.app.services.bambu_cloud import (
 from backend.app.services.bambu_cloud_credentials import (
     CLOUD_EMAIL_KEY,
     CLOUD_REGION_KEY,
+    CLOUD_TOKEN_EXPIRES_KEY,
     CLOUD_TOKEN_INVALID_KEY,
     CLOUD_TOKEN_KEY,
     _clear_cloud_token_invalid,
     _normalise_region,
+    get_cloud_token_expiry,
     get_stored_token,
     is_cloud_token_invalid,
     mark_cloud_token_invalid,
@@ -187,6 +192,16 @@ async def resolve_api_key_cloud_owner(
 router = APIRouter(prefix="/cloud", tags=["cloud"], dependencies=[Depends(_cloud_api_key_gate)])
 
 
+def _naive_utc(value: datetime | None) -> datetime | None:
+    """A UTC datetime as stored in a naive DateTime column."""
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+TOKEN_EXPIRY_WARNING = timedelta(days=7)
+
+
 def _forget_account_presets(account: int | None) -> None:
     """Drop what was read with an account's cloud token, once that token changes."""
     _filament_id_name_cache.pop(account, None)
@@ -203,8 +218,15 @@ def forget_all_cloud_presets() -> None:
     _filament_cache.clear()
 
 
-async def store_token(db: AsyncSession, token: str, email: str, region: str, user: User | None = None) -> None:
-    """Store cloud token, email, and region.
+async def store_token(
+    db: AsyncSession,
+    token: str,
+    email: str,
+    region: str,
+    user: User | None = None,
+    expires_at: datetime | None = None,
+) -> None:
+    """Store cloud token, email, region, and (when Bambu gave one) its expiry.
 
     When a user is provided (auth enabled), stores on the user record.
     When user is None (auth disabled), stores in global Settings table.
@@ -227,16 +249,26 @@ async def store_token(db: AsyncSession, token: str, email: str, region: str, use
                 cloud_email=email,
                 cloud_region=region,
                 cloud_token_invalid_at=None,
+                cloud_token_expires_at=_naive_utc(expires_at),
             )
         )
         await db.commit()
         return
 
     # Fallback: global storage (auth disabled)
-    for key, value in [(CLOUD_TOKEN_KEY, token), (CLOUD_EMAIL_KEY, email), (CLOUD_REGION_KEY, region)]:
+    for key, value in [
+        (CLOUD_TOKEN_KEY, token),
+        (CLOUD_EMAIL_KEY, email),
+        (CLOUD_REGION_KEY, region),
+        (CLOUD_TOKEN_EXPIRES_KEY, expires_at.astimezone(timezone.utc).isoformat() if expires_at else None),
+    ]:
         result = await db.execute(select(Settings).where(Settings.key == key))
         setting = result.scalar_one_or_none()
-        if setting:
+        if value is None:
+            # A token without a known expiry must not inherit the old one.
+            if setting:
+                await db.delete(setting)
+        elif setting:
             setting.value = value
         else:
             db.add(Settings(key=key, value=value))
@@ -263,7 +295,13 @@ async def clear_token(db: AsyncSession, user: User | None = None) -> None:
         await db.execute(
             update(User)
             .where(User.id == user.id)
-            .values(_cloud_token_enc=None, cloud_email=None, cloud_region=None, cloud_token_invalid_at=None)
+            .values(
+                _cloud_token_enc=None,
+                cloud_email=None,
+                cloud_region=None,
+                cloud_token_invalid_at=None,
+                cloud_token_expires_at=None,
+            )
         )
         await db.commit()
         return
@@ -271,7 +309,9 @@ async def clear_token(db: AsyncSession, user: User | None = None) -> None:
     # Fallback: global storage (auth disabled)
     result = await db.execute(
         select(Settings).where(
-            Settings.key.in_([CLOUD_TOKEN_KEY, CLOUD_EMAIL_KEY, CLOUD_REGION_KEY, CLOUD_TOKEN_INVALID_KEY])
+            Settings.key.in_(
+                [CLOUD_TOKEN_KEY, CLOUD_EMAIL_KEY, CLOUD_REGION_KEY, CLOUD_TOKEN_INVALID_KEY, CLOUD_TOKEN_EXPIRES_KEY]
+            )
         )
     )
     for setting in result.scalars().all():
@@ -299,9 +339,12 @@ async def migrate_global_cloud_token_to_user(db: AsyncSession, user: User) -> bo
     user.cloud_token = token
     user.cloud_email = email
     user.cloud_region = _normalise_region(region)
+    user.cloud_token_expires_at = _naive_utc(await get_cloud_token_expiry(db, None))
 
     result = await db.execute(
-        select(Settings).where(Settings.key.in_([CLOUD_TOKEN_KEY, CLOUD_EMAIL_KEY, CLOUD_REGION_KEY]))
+        select(Settings).where(
+            Settings.key.in_([CLOUD_TOKEN_KEY, CLOUD_EMAIL_KEY, CLOUD_REGION_KEY, CLOUD_TOKEN_EXPIRES_KEY])
+        )
     )
     for setting in result.scalars().all():
         await db.delete(setting)
@@ -332,6 +375,12 @@ async def migrate_user_cloud_token_to_global(db: AsyncSession, user: User) -> bo
         (CLOUD_TOKEN_KEY, token),
         (CLOUD_EMAIL_KEY, user.cloud_email),
         (CLOUD_REGION_KEY, _normalise_region(user.cloud_region)),
+        (
+            CLOUD_TOKEN_EXPIRES_KEY,
+            user.cloud_token_expires_at.replace(tzinfo=timezone.utc).isoformat()
+            if user.cloud_token_expires_at
+            else None,
+        ),
     ]:
         if value is None:
             continue
@@ -340,6 +389,7 @@ async def migrate_user_cloud_token_to_global(db: AsyncSession, user: User) -> bo
     user.cloud_token = None
     user.cloud_email = None
     user.cloud_region = None
+    user.cloud_token_expires_at = None
     return True
 
 
@@ -438,10 +488,13 @@ async def get_auth_status(
         # knew — a cloud outage must not present as "your sign-in expired".
         accepted = not known_invalid
 
+    expires_at = await get_cloud_token_expiry(db, current_user) if accepted else None
     return CloudAuthStatus(
         is_authenticated=bool(accepted),
         email=email if accepted else None,
         region=region if accepted else None,
+        token_expires_at=expires_at,
+        token_expires_soon=bool(expires_at and expires_at - datetime.now(timezone.utc) <= TOKEN_EXPIRY_WARNING),
         # Distinguishes "you were signed in and the token died" from "you never
         # signed in" — the UI shows the same login form either way, but only the
         # former deserves an explanation for why it reappeared.
@@ -472,7 +525,9 @@ async def login(
 
         if result.get("success") and cloud.access_token:
             # Direct login succeeded (rare)
-            await store_token(db, cloud.access_token, request.email, request.region, current_user)
+            await store_token(
+                db, cloud.access_token, request.email, request.region, current_user, expires_at=cloud.token_expiry
+            )
 
         return CloudLoginResponse(
             success=result.get("success", False),
@@ -484,6 +539,74 @@ async def login(
         )
     except BambuCloudAuthError as e:
         raise HTTPException(status_code=401, detail=str(e))
+    except BambuCloudError as e:
+        # Bambu Cloud failed or could not be reached: a bad gateway.
+        raise HTTPException(status_code=502, detail=str(e))
+    finally:
+        await cloud.close()
+
+
+# "Email me a code" sends mail from Bambu to the address given, so it is capped
+# per address. Every request that reaches Bambu counts, refused or not: repeated
+# refused requests are what get a network a CAPTCHA. The window stays within
+# mfa.LOCKOUT_WINDOW (15 minutes), the age at which the auth cleanup task
+# purges rate-limit events.
+MAX_CLOUD_EMAIL_CODE_SENDS = 3
+CLOUD_EMAIL_CODE_WINDOW = timedelta(minutes=15)
+
+
+async def _check_cloud_email_code_rate(db: AsyncSession, email: str) -> None:
+    cutoff = datetime.now(timezone.utc) - CLOUD_EMAIL_CODE_WINDOW
+    recent = await db.scalar(
+        select(func.count())
+        .select_from(AuthRateLimitEvent)
+        .where(
+            AuthRateLimitEvent.username == email,
+            AuthRateLimitEvent.event_type == EventType.CLOUD_EMAIL_CODE_SEND,
+            AuthRateLimitEvent.occurred_at > cutoff,
+        )
+    )
+    if (recent or 0) >= MAX_CLOUD_EMAIL_CODE_SENDS:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many sign-in code requests. Please wait {CLOUD_EMAIL_CODE_WINDOW.seconds // 60} minutes.",
+        )
+
+
+@router.post("/email-code", response_model=CloudLoginResponse)
+async def request_email_code(
+    request: CloudEmailCodeRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = cloud_caller(Permission.CLOUD_AUTH),
+):
+    """
+    Ask Bambu Cloud to email a sign-in code, without a password.
+
+    On success the response matches an email-verification /cloud/login
+    (``needs_verification`` with ``verification_type="email"``); finish with
+    /cloud/verify (email + code) as usual. When Bambu refuses (CAPTCHA,
+    verification required, any error) the message sends the user to the
+    official Bambu Lab sign-in page for the code instead.
+    """
+    email = request.email.strip()
+    if not email:
+        raise HTTPException(status_code=422, detail="Email is required")
+    rate_key = email.lower()[:150]  # AuthRateLimitEvent.username is String(150)
+    await _check_cloud_email_code_rate(db, rate_key)
+    db.add(AuthRateLimitEvent(username=rate_key, event_type=EventType.CLOUD_EMAIL_CODE_SEND))
+    await db.commit()
+
+    cloud = BambuCloudService(region=request.region)
+    try:
+        result = await cloud.request_email_code(email)
+        return CloudLoginResponse(
+            success=False,
+            needs_verification=result.get("needs_verification", False),
+            message=result.get("message", "Unknown error"),
+            verification_type=result.get("verification_type"),
+            tfa_key=None,
+            reason=result.get("reason"),
+        )
     except BambuCloudError as e:
         # Bambu Cloud failed or could not be reached: a bad gateway.
         raise HTTPException(status_code=502, detail=str(e))
@@ -521,7 +644,9 @@ async def verify_code(
             result = await cloud.verify_code(request.email, request.code)
 
         if result.get("success") and cloud.access_token:
-            await store_token(db, cloud.access_token, request.email, request.region, current_user)
+            await store_token(
+                db, cloud.access_token, request.email, request.region, current_user, expires_at=cloud.token_expiry
+            )
 
         return CloudLoginResponse(
             success=result.get("success", False),

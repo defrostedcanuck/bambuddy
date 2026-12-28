@@ -4658,6 +4658,7 @@ export default {
       captchaTitle: 'Bambu Cloud wymaga CAPTCHA',
       captchaBody: 'Bambu weryfikuje Twoją sieć, zanim zaakceptuje logowanie, a na tę weryfikację nie da się odpowiedzieć z Bambuddy. Problemem nie jest Twój e-mail ani hasło. Blokada jest powiązana z Twoim publicznym adresem IP i zwykle znika sama w ciągu kilku godzin — wielokrotne ponawianie prób ją wydłuża. Aby zalogować się teraz, użyj tokenu dostępu z sesji przeglądarki.',
       useEmail: 'Zaloguj się zamiast tego e-mailem',
+      emailCodeInstead: 'Zamiast tego wyślij mi kod e-mailem',
       toast: {
         loggedIn: 'Zalogowano pomyślnie',
         codeSent: 'Kod weryfikacyjny wysłano na Twój e-mail',

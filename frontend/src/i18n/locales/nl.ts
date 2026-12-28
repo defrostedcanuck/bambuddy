@@ -4656,6 +4656,7 @@ export default {
       captchaTitle: 'Bambu Cloud vraagt om een CAPTCHA',
       captchaBody: 'Bambu controleert je netwerk voordat inloggen wordt geaccepteerd en deze controle kan niet vanuit Bambuddy worden beantwoord. Je e-mailadres en wachtwoord zijn niet het probleem. De blokkering is gekoppeld aan je openbare IP-adres en verdwijnt normaal vanzelf binnen enkele uren — herhaaldelijk opnieuw proberen laat de blokkering langer duren. Gebruik om nu in te loggen een toegangstoken uit een browsersessie.',
       useEmail: 'In plaats daarvan inloggen met e-mail',
+      emailCodeInstead: 'Stuur me in plaats daarvan een code per e-mail',
       toast: {
         loggedIn: 'Succesvol ingelogd',
         codeSent: 'Verificatiecode naar je e-mail gestuurd',

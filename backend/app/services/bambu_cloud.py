@@ -10,7 +10,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -157,6 +157,14 @@ CAPTCHA_USER_MESSAGE = (
     "problem. The block is tied to your public IP address and normally clears by itself within "
     "a few hours — retrying repeatedly extends it. To sign in now, use 'Use access token "
     "instead' and paste a token taken from a browser session."
+)
+
+# Shown when Bambu will not email a sign-in code to a password-less request
+# (CAPTCHA, verification required, or any other refusal). Bambuddy does not try
+# to get around that; the official sign-in page can still send the code.
+EMAIL_CODE_UNAVAILABLE_MESSAGE = (
+    "Bambu Cloud would not send a sign-in code to Bambuddy. Request the code from the "
+    "official Bambu Lab sign-in page (bambulab.com) instead."
 )
 
 # How long to stop sending sign-in requests to a Bambu region after it answered
@@ -664,6 +672,54 @@ class BambuCloudService:
             # The request never got an answer: not a refused login.
             raise BambuCloudError(f"Login request failed: {e}")
 
+    async def request_email_code(self, email: str) -> dict:
+        """Ask Bambu to email a sign-in code, without a password.
+
+        Same request the open-source ha-bambulab client makes:
+        ``POST {API base}/v1/user-service/user/sendemail/code`` with
+        ``{"email": ..., "type": "codeLogin"}``. Source: greghesp/ha-bambulab,
+        custom_components/bambu_lab/pybambu/bambu_cloud.py
+        (``_get_email_verification_code``) and pybambu/const.py
+        (``BambuUrl.EMAIL_CODE``). Like that client it treats HTTP 200 as sent.
+
+        The emailed code then completes sign-in through :meth:`verify_code`,
+        unchanged. A CAPTCHA, or any refusal, is not worked around: the user is
+        sent to Bambu's own sign-in page for the code instead.
+        """
+        if self._captcha_cooloff_holds():
+            return {**self._captcha_refusal(), "message": EMAIL_CODE_UNAVAILABLE_MESSAGE}
+        try:
+            response = await self._client.post(
+                f"{self.base_url}/v1/user-service/user/sendemail/code",
+                headers={"Content-Type": "application/json"},
+                json={"email": email, "type": "codeLogin"},
+            )
+        except Exception as e:
+            logger.error("Email code request failed: %s", e)
+            # The request never got an answer: not a refusal.
+            raise BambuCloudError(f"Email code request failed: {e}")
+
+        if self._note_captcha(response):
+            return {**self._captcha_refusal(), "message": EMAIL_CODE_UNAVAILABLE_MESSAGE}
+
+        if response.status_code == 200:
+            return {
+                "success": False,
+                "needs_verification": True,
+                "verification_type": "email",
+                "tfa_key": None,
+                "message": "Verification code sent to email",
+            }
+
+        # Bambu's body is not logged: it may echo the address back.
+        logger.warning("Bambu Cloud refused the email sign-in code request: HTTP %s", response.status_code)
+        return {
+            "success": False,
+            "needs_verification": False,
+            "reason": "email_code_unavailable",
+            "message": EMAIL_CODE_UNAVAILABLE_MESSAGE,
+        }
+
     async def verify_code(self, email: str, code: str) -> dict:
         """
         Complete login with email verification code.
@@ -868,13 +924,16 @@ class BambuCloudService:
     def _set_tokens(self, data: dict):
         """Set tokens from a login response.
 
-        No expiry is recorded. Bambu's login response carries no expiry, and
-        the access token is opaque, so the old ``now + 30 days`` was a guess
-        that outlived its own accuracy — see :attr:`is_authenticated`.
+        The expiry comes only from Bambu's own ``expiresIn`` (seconds, about 90
+        days); without one none is recorded. The old ``now + 30 days`` was a
+        guess that outlived its own accuracy — see :attr:`is_authenticated`.
         """
         self.access_token = data.get("accessToken")
         self.refresh_token = data.get("refreshToken")
         self.token_expiry = None
+        expires_in = data.get("expiresIn")
+        if isinstance(expires_in, (int, float)) and not isinstance(expires_in, bool) and expires_in > 0:
+            self.token_expiry = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
         if self.access_token:
             invalidate_validation_cache(self.access_token)
 

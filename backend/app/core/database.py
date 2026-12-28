@@ -5500,6 +5500,13 @@ async def _run_migrations(conn):
         await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN cloud_token TYPE TEXT")
         await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN orca_cloud_token TYPE TEXT")
 
+    # Migration: when the stored Bambu Cloud token expires (login ``expiresIn``),
+    # so the UI can warn before it does.
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE users ADD COLUMN cloud_token_expires_at DATETIME")
+    else:
+        await _safe_execute(conn, "ALTER TABLE users ADD COLUMN IF NOT EXISTS cloud_token_expires_at TIMESTAMP")
+
     # Data migration: drop the embedded 3MF Title (`print_name`) from library
     # file metadata so the FileManager displays the filename, not the title (#1489).
     await _migrate_drop_library_print_name(conn)

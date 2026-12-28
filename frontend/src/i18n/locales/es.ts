@@ -4628,6 +4628,7 @@ export default {
       captchaTitle: 'Bambu Cloud solicita un CAPTCHA',
       captchaBody: 'Bambu está exigiendo un CAPTCHA a tu red antes de aceptar un inicio de sesión, y ese desafío no se puede responder desde Bambuddy. Tu correo y tu contraseña no son el problema. El bloqueo está ligado a tu dirección IP pública y suele desaparecer solo en unas horas; reintentar repetidamente lo prolonga. Para entrar ahora, usa un token de acceso obtenido en una sesión del navegador.',
       useEmail: 'Iniciar sesión con correo en su lugar',
+      emailCodeInstead: 'Enviarme un código por correo en su lugar',
       toast: {
         loggedIn: 'Sesión iniciada correctamente',
         codeSent: 'Código de verificación enviado a su correo',

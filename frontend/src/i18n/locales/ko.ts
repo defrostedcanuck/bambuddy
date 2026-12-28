@@ -4449,6 +4449,7 @@ export default {
       captchaTitle: 'Bambu Cloud가 CAPTCHA를 요구합니다',
       captchaBody: 'Bambu가 로그인을 처리하기 전에 네트워크에 CAPTCHA 확인을 요구하고 있으며, 이 확인은 Bambuddy에서 응답할 수 없습니다. 이메일과 비밀번호의 문제가 아닙니다. 차단은 공용 IP 주소에 연결되어 있으며 보통 몇 시간 안에 저절로 풀립니다. 반복해서 재시도하면 오히려 더 오래 지속됩니다. 지금 로그인하려면 브라우저 세션에서 가져온 액세스 토큰을 사용하세요.',
       useEmail: '이메일로 로그인',
+      emailCodeInstead: '대신 이메일로 코드 받기',
       toast: {
         loggedIn: '성공적으로 로그인되었습니다',
         codeSent: '이메일로 인증 코드가 전송되었습니다',
