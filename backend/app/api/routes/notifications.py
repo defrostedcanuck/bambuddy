@@ -35,6 +35,7 @@ from backend.app.schemas.notification import (
     NotificationProviderUpdate,
     NotificationTestRequest,
     NotificationTestResponse,
+    WebhookSigningSecretResponse,
 )
 from backend.app.services.notification_service import notification_service
 from backend.app.services.notify_client import NotifyError, notify_credentials
@@ -47,6 +48,7 @@ from backend.app.services.secret_fields import (
     reject_placeholder,
 )
 from backend.app.services.telegram_reactions import telegram_reaction_poller
+from backend.app.services.webhook_signing import decrypt_secret, encrypt_secret, generate_secret
 from backend.app.utils.notification_photos import find_notification_photo
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,8 @@ def _provider_to_dict(provider: NotificationProvider) -> dict:
         "daily_digest_time": provider.daily_digest_time,
         # Printer filter
         "printer_id": provider.printer_id,
+        # Signed deliveries (#4144): only whether there is a secret
+        "has_signing_secret": bool(provider.webhook_signing_secret),
         # Status tracking
         "last_success": provider.last_success,
         "last_error": provider.last_error,
@@ -377,6 +381,7 @@ async def test_notification_config(
     placeholders, for those who may edit providers.
     """
     config = test_request.config
+    signing_secret = None
     try:
         if test_request.provider_id is None:
             reject_placeholder(config)
@@ -387,10 +392,17 @@ async def test_notification_config(
             config = merge_config(
                 provider.provider_type, _stored_config(provider), test_request.provider_type.value, config
             )
+            if test_request.provider_type.value == "webhook":
+                # Signed as the provider's events are (#4144)
+                signing_secret = decrypt_secret(provider.webhook_signing_secret)
     except SecretConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     success, message = await notification_service.send_test_notification(
-        test_request.provider_type.value, config, db, attach_photo=test_request.attach_photo
+        test_request.provider_type.value,
+        config,
+        db,
+        attach_photo=test_request.attach_photo,
+        signing_secret=signing_secret,
     )
 
     return NotificationTestResponse(success=success, message=message)
@@ -761,6 +773,9 @@ async def update_notification_provider(
             setattr(provider, key, value.value)
         else:
             setattr(provider, key, value)
+    if provider.provider_type != "webhook":
+        # Only a webhook signs (#4144); another type has no use for the secret.
+        provider.webhook_signing_secret = None
 
     if old_type == "notify":
         effective_config = _stored_config(provider)
@@ -837,8 +852,9 @@ async def test_notification_provider(
     provider = await _load_provider(db, provider_id, printer_scope)
 
     config = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
+    signing_secret = decrypt_secret(provider.webhook_signing_secret)  # signed as its events are (#4144)
     success, message = await notification_service.send_test_notification(
-        provider.provider_type, config, db, attach_photo=provider.attach_photo
+        provider.provider_type, config, db, attach_photo=provider.attach_photo, signing_secret=signing_secret
     )
 
     # Update provider status
@@ -851,3 +867,41 @@ async def test_notification_provider(
     await db.commit()
 
     return NotificationTestResponse(success=success, message=message)
+
+
+@router.post("/{provider_id}/signing-secret", response_model=WebhookSigningSecretResponse)
+async def regenerate_webhook_signing_secret(
+    provider_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_UPDATE),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Make a new signing secret for a webhook provider (#4144).
+
+    From then on every delivery is signed with it, and a secret made before
+    stops working. This response is the only place the secret is shown.
+    """
+    provider = await _load_provider(db, provider_id, printer_scope)
+    if provider.provider_type != "webhook":
+        raise HTTPException(status_code=400, detail="Only a webhook provider signs its deliveries")
+    secret = generate_secret()
+    provider.webhook_signing_secret = encrypt_secret(secret)
+    await db.commit()
+    logger.info("New signing secret for notification provider: %s", provider.name)
+    return WebhookSigningSecretResponse(signing_secret=secret)
+
+
+@router.delete("/{provider_id}/signing-secret", response_model=NotificationProviderResponse)
+async def remove_webhook_signing_secret(
+    provider_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_UPDATE),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Stop signing a webhook provider's deliveries (#4144)."""
+    provider = await _load_provider(db, provider_id, printer_scope)
+    provider.webhook_signing_secret = None
+    await db.commit()
+    await db.refresh(provider)
+    logger.info("Removed the signing secret of notification provider: %s", provider.name)
+    return _provider_to_dict(provider)

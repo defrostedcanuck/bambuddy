@@ -9,6 +9,7 @@ import { Toggle } from './Toggle';
 import { isNotifyPushOnlyTarget, isNotifyPhotoUnsupported } from '../utils/notify';
 import { enabledPhotoEvents } from '../utils/notificationPhotoEvents';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
+import { WebhookSigningSecret } from './WebhookSigningSecret';
 
 interface ConfigField {
   key: string;
@@ -762,6 +763,12 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </select>
                 <p className="text-xs text-bambu-gray mt-1">{t('notifications.telegramVerdictModeHelp')}</p>
               </div>
+            )}
+            {providerType === 'webhook' && (
+              <WebhookSigningSecret
+                providerId={provider?.provider_type === 'webhook' ? provider.id : undefined}
+                hasSecret={!!provider?.has_signing_secret}
+              />
             )}
           </div>
 
