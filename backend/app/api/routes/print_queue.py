@@ -70,7 +70,7 @@ from backend.app.schemas.print_queue import (
     QueueVariantCreate,
     QueueVariantSummary,
 )
-from backend.app.services import plate_clear, slicer_ams_pick
+from backend.app.services import idempotency, plate_clear, slicer_ams_pick
 from backend.app.services.archive_cost_estimate import SpoolmanOnce
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item
 from backend.app.services.filament_requirements import overrides_for_plate
@@ -80,6 +80,7 @@ from backend.app.services.finance_budget import (
     validate_print_budget,
 )
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
+from backend.app.services.idempotency import IdempotencyKeyHeader, IdempotentRequest
 from backend.app.services.print_batch import (
     BatchDispatchError,
     add_queue_item_clone,
@@ -775,6 +776,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "preheat_chamber_target_override": item.preheat_chamber_target_override,
         "preheat_note": _preheat_note(item.preheat_note),
         "label": item.label,
+        "external_ref": item.external_ref,
         "status": item.status,
         "started_at": item.started_at,
         "completed_at": item.completed_at,
@@ -1006,6 +1008,7 @@ async def list_queue(
     target_model: str | None = Query(
         None, description="Filter by target model (also includes model-based items when combined with printer_id)"
     ),
+    external_ref: str | None = Query(None, description="Only the jobs with this external_ref (#4143)"),
     db: AsyncSession = Depends(get_db, scope="function"),
     auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
@@ -1067,6 +1070,9 @@ async def list_queue(
         # Several statuses, comma-separated (?status=pending,printing).
         statuses = [part.strip() for part in status.split(",") if part.strip()]
         query = query.where(PrintQueueItem.status.in_(statuses))
+    if external_ref is not None:
+        # Exact: another system's id for its job, not a search (#4143).
+        query = query.where(PrintQueueItem.external_ref == external_ref)
 
     result = await db.execute(query)
     items = result.scalars().all()
@@ -1659,8 +1665,15 @@ async def add_to_queue(
     printer_scope: PrinterScope = RequestPrinterScope,
     review_required: bool = QueueReviewRequired,
     actor: User | ApiKeyActor | None = RequestActor,
+    idempotent: IdempotentRequest | None = IdempotencyKeyHeader,
 ):
-    """Add an item to the print queue."""
+    """Add an item to the print queue.
+
+    An ``Idempotency-Key`` header makes a retry safe: a repeat of the request
+    answers with the first response instead of queueing again (#4143).
+    """
+    if (replay := await idempotency.begin(idempotent, "queue.add", data)) is not None:
+        return replay
     # 0 is no file, as on the checks below; stored, it would point at nothing.
     data.archive_id = data.archive_id or None
     data.library_file_id = data.library_file_id or None
@@ -2097,6 +2110,7 @@ async def add_to_queue(
             clears_plate=clears_plate,
             preheat_override=data.preheat_override,
             label=data.label,
+            external_ref=data.external_ref,
             preheat_chamber_target_override=data.preheat_chamber_target_override,
             gcode_injection=data.gcode_injection,
             cleanup_library_after_dispatch=data.cleanup_library_after_dispatch,
@@ -2144,7 +2158,9 @@ async def add_to_queue(
 
     await announce_queue_jobs_added(db, [i.id for i in items])
 
-    return _enrich_response(item)
+    response = _enrich_response(item)
+    await idempotency.complete(idempotent, response)
+    return response
 
 
 def _releases_model_job(item: PrintQueueItem, update_data: dict) -> bool:
@@ -2566,6 +2582,7 @@ async def create_batch(
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE),
     printer_scope: PrinterScope = RequestPrinterScope,
     actor: User | ApiKeyActor | None = RequestActor,
+    idempotent: IdempotentRequest | None = IdempotencyKeyHeader,
 ):
     """Create a batch.
 
@@ -2580,7 +2597,11 @@ async def create_batch(
     progress is then measured against what was asked for rather than against
     what happened to be queued, so a failed run still counts as owed. Omitting
     it keeps the pre-#342 behaviour exactly.
+
+    An ``Idempotency-Key`` header makes a retry safe, as on ``POST /queue/``.
     """
+    if (replay := await idempotency.begin(idempotent, "queue.batches", data)) is not None:
+        return replay
     if not data.name or not data.name.strip():
         raise HTTPException(400, "Batch name is required")
 
@@ -2674,7 +2695,9 @@ async def create_batch(
     await db.refresh(batch)
 
     logger.info("Created batch %s '%s' with %s assigned items", batch.id, batch.name, assigned)
-    return await _build_batch_response(db, batch)
+    response = await _build_batch_response(db, batch)
+    await idempotency.complete(idempotent, response)
+    return response
 
 
 @router.patch("/batches/{batch_id}", response_model=PrintBatchResponse)

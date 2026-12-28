@@ -23,7 +23,10 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.schemas.print_queue import QueueExternalRef
 from backend.app.schemas.printer import HMSErrorResponse, hms_error_responses
+from backend.app.services import idempotency
+from backend.app.services.idempotency import IdempotencyKeyHeader, IdempotentRequest
 from backend.app.services.print_confirmation import confirm_outcome_for_new_queue_item
 from backend.app.services.print_control import stop_print_by_user
 from backend.app.services.print_defaults import default_print_options
@@ -46,6 +49,8 @@ class QueueAddRequest(BaseModel):
     scheduled_time: str | None = None  # ISO format datetime
     require_previous_success: bool = False
     auto_off_after: bool = False
+    # Another system's id for the job, returned as given (#4143)
+    external_ref: QueueExternalRef = None
 
 
 class QueueAddResponse(BaseModel):
@@ -55,6 +60,7 @@ class QueueAddResponse(BaseModel):
     position: int
     status: str
     message: str
+    external_ref: str | None = None
 
 
 class PrinterStatusResponse(BaseModel):
@@ -118,13 +124,17 @@ async def webhook_add_to_queue(
     data: QueueAddRequest,
     api_key: APIKey = Depends(get_api_key),
     db: AsyncSession = Depends(get_db, scope="function"),
+    idempotent: IdempotentRequest | None = IdempotencyKeyHeader,
 ):
     """Add a print to the queue via webhook.
 
-    Requires 'can_queue' permission.
+    Requires 'can_queue' permission. An ``Idempotency-Key`` header makes a
+    retry safe: a repeat answers with the first response (#4143).
     """
     await check_webhook_permission(db, api_key, "queue")
     await ensure_api_key_printer_access(db, api_key, data.printer_id)
+    if (replay := await idempotency.begin(idempotent, "webhook.queue.add", data)) is not None:
+        return replay
 
     # Verify archive exists and passes the same source gate as POST /queue/,
     # with the key acting for its owner within its printers.
@@ -168,6 +178,7 @@ async def webhook_add_to_queue(
         scheduled_time=scheduled_time,
         require_previous_success=data.require_previous_success,
         auto_off_after=data.auto_off_after,
+        external_ref=data.external_ref,
         # No dialog to pick this per job, so the install-wide default decides
         # whether the finished print asks for a verdict (#1898).
         confirm_outcome=await confirm_outcome_for_new_queue_item(db),
@@ -189,14 +200,17 @@ async def webhook_add_to_queue(
     await db.refresh(queue_item)
     await announce_queue_jobs_added(db, [queue_item.id])
 
-    return QueueAddResponse(
+    response = QueueAddResponse(
         id=queue_item.id,
         archive_id=queue_item.archive_id,
         printer_id=queue_item.printer_id,
         position=queue_item.position,
         status=queue_item.status,
         message=f"Added to queue at position {queue_item.position}",
+        external_ref=queue_item.external_ref,
     )
+    await idempotency.complete(idempotent, response)
+    return response
 
 
 @router.post("/printer/{printer_id}/start")
@@ -457,6 +471,7 @@ async def webhook_get_queue_status(
                         "archive_id": item.archive_id,
                         "position": item.position,
                         "status": item.status,
+                        "external_ref": item.external_ref,
                     }
                     for item in items
                     if may_reach_row(item.created_by_id, actor, Permission.QUEUE_READ_ALL, Permission.QUEUE_READ_OWN)

@@ -907,6 +907,7 @@ class MQTTRelayService:
         filename: str,
         printer_id: int | None,
         printer_name: str | None,
+        external_ref: str | None = None,
     ):
         """Publish job added to queue event."""
         if not self.enabled or not self.connected:
@@ -919,6 +920,7 @@ class MQTTRelayService:
                 "filename": filename,
                 "printer_id": printer_id,
                 "printer_name": printer_name,
+                "external_ref": external_ref,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             },
         )
@@ -930,6 +932,7 @@ class MQTTRelayService:
         printer_id: int,
         printer_name: str,
         printer_serial: str,
+        external_ref: str | None = None,
     ):
         """Publish queued job started printing event."""
         if not self.enabled or not self.connected:
@@ -943,6 +946,7 @@ class MQTTRelayService:
                 "printer_id": printer_id,
                 "printer_name": printer_name,
                 "printer_serial": printer_serial,
+                "external_ref": external_ref,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             },
         )
@@ -954,6 +958,7 @@ class MQTTRelayService:
         printer_id: int,
         printer_name: str,
         status: str,
+        external_ref: str | None = None,
     ):
         """Publish queued job finished event."""
         if not self.enabled or not self.connected:
@@ -973,6 +978,7 @@ class MQTTRelayService:
                 "printer_id": printer_id,
                 "printer_name": printer_name,
                 "status": status,
+                "external_ref": external_ref,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             },
         )

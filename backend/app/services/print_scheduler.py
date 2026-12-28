@@ -7158,6 +7158,7 @@ class PrintScheduler:
             printer_name=printer.name if printer else "Unknown",
             reason=message,
             db=db,
+            external_ref=item.external_ref,
         )
         try:
             await ws_manager.send_queue_item_failed(
@@ -11473,6 +11474,7 @@ class PrintScheduler:
                     printer_name=printer.name if printer else "Unknown",
                     reason=reason,
                     db=db,
+                    external_ref=item.external_ref,
                 )
         except Exception as e:
             logger.warning("Queue item %s: give-up notification failed: %s", queue_item_id, e)
@@ -12827,6 +12829,7 @@ class PrintScheduler:
                 printer_name=printer.name,
                 reason=mismatch_msg,
                 db=db,
+                external_ref=item.external_ref,
             )
             try:
                 await ws_manager.send_queue_item_failed(
@@ -13082,6 +13085,7 @@ class PrintScheduler:
                 # something different from the UI is its own small bug (#2899).
                 reason=error_msg,
                 db=db,
+                external_ref=item.external_ref,
             )
             try:
                 await ws_manager.send_queue_item_failed(
@@ -13406,6 +13410,7 @@ class PrintScheduler:
                         printer_name=printer.name,
                         reason=item.error_message,
                         db=db,
+                        external_ref=item.external_ref,
                     )
                     try:
                         await ws_manager.send_queue_item_failed(
@@ -13633,6 +13638,7 @@ class PrintScheduler:
                 printer_name=printer.name,
                 db=db,
                 estimated_time=estimated_time,
+                external_ref=item.external_ref,
             )
 
             # MQTT relay - publish queue job started
@@ -13643,6 +13649,7 @@ class PrintScheduler:
                     printer_id=printer.id,
                     printer_name=printer.name,
                     printer_serial=printer.serial_number,
+                    external_ref=item.external_ref,
                 )
             except Exception:
                 pass  # Don't fail if MQTT fails
@@ -13697,6 +13704,7 @@ class PrintScheduler:
                 printer_name=printer.name,
                 reason="Failed to send print command to printer - check printer connection and status",
                 db=db,
+                external_ref=item.external_ref,
             )
             try:
                 await ws_manager.send_queue_item_failed(

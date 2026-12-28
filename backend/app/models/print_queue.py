@@ -156,6 +156,10 @@ class PrintQueueItem(Base):
     # The user's own label, such as an order number (#3847). Copied onto the
     # run's note when the job prints, so History finds it too.
     label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # The id another system gave this job (#4143), so an integration can find
+    # its job again after a restart or a lost response. Not unique: copies of
+    # one order share it. Returned by the API and in queue events.
+    external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
 
     # Status: pending, printing, completed, failed, skipped, cancelled
     status: Mapped[str] = mapped_column(String(20), default="pending")

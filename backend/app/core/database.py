@@ -679,6 +679,7 @@ async def init_db():
         github_backup,
         group,
         hms_notified_fault,
+        idempotency_key,
         kprofile_note,
         library,
         local_preset,
@@ -3362,6 +3363,11 @@ async def _run_migrations(conn):
     # Migration: the user's own label on a queue job, such as an order number
     # (#3847). After the print_queue_new2 recreate, as above.
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN label VARCHAR(100)")
+
+    # Migration: the id another system gave a queue job (#4143), filterable on
+    # GET /queue/. Nullable and not unique (copies of one order share it).
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN external_ref VARCHAR(255)")
+    await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_print_queue_external_ref ON print_queue (external_ref)")
 
     # Migration: Add HA energy sensor entity columns to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_power_entity VARCHAR(100)")

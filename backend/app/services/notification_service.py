@@ -3107,8 +3107,13 @@ class NotificationService:
         db: AsyncSession,
         printer_id: int | None = None,
         printer_name: str | None = None,
+        external_ref: str | None = None,
     ):
-        """Handle queue job added event."""
+        """Handle queue job added event.
+
+        ``external_ref`` is another system's id for the jobs (#4143); several
+        jobs with different ones are listed comma-separated.
+        """
         providers = await self._get_providers_for_event(db, "on_queue_job_added", printer_id)
         if not providers:
             return
@@ -3118,6 +3123,8 @@ class NotificationService:
             "target": target,  # e.g., "Printer1" or "Any X1C"
             "printer": printer_name or target,
         }
+        if external_ref:
+            variables["external_ref"] = external_ref
 
         title, message = await self._build_message_from_template(db, "queue_job_added", variables)
         await self._send_to_providers(
@@ -3155,6 +3162,7 @@ class NotificationService:
         printer_name: str,
         db: AsyncSession,
         estimated_time: int | None = None,
+        external_ref: str | None = None,
     ):
         """Handle queue job started printing event."""
         providers = await self._get_providers_for_event(db, "on_queue_job_started", printer_id)
@@ -3169,6 +3177,9 @@ class NotificationService:
             "estimated_time": self._format_duration(estimated_time),
             "eta": eta_str,
         }
+        if external_ref:
+            # Another system's id for the job (#4143)
+            variables["external_ref"] = external_ref
 
         title, message = await self._build_message_from_template(db, "queue_job_started", variables)
         await self._send_to_providers(
@@ -3232,6 +3243,7 @@ class NotificationService:
         printer_name: str | None,
         reason: str,
         db: AsyncSession,
+        external_ref: str | None = None,
     ):
         """Handle job failed to start event (upload error, etc.)."""
         providers = await self._get_providers_for_event(db, "on_queue_job_failed", printer_id)
@@ -3243,6 +3255,9 @@ class NotificationService:
             "printer": printer_name or "Unknown",
             "reason": reason,
         }
+        if external_ref:
+            # Another system's id for the job (#4143)
+            variables["external_ref"] = external_ref
 
         title, message = await self._build_message_from_template(db, "queue_job_failed", variables)
         await self._send_to_providers(

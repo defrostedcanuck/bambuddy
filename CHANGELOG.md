@@ -2,6 +2,11 @@
 
 All notable changes to Bambuddy will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Queue API: an Idempotency-Key makes a retried queue request safe, and jobs can carry an external_ref (#4143)** — A client whose `POST /queue/`, `POST /queue/batches` or `POST /webhook/queue/add` timed out could not tell whether the job was queued: sending it again risked a second print. These routes now take an optional `Idempotency-Key` header (1 to 255 printable ASCII characters). The first request reserves the key for its caller (the API key, the signed-in user, or everyone with authentication off) and stores its response; the same request sent again within 24 hours gets that response back (status 200, same ids, header `Idempotent-Replayed: true`) and queues nothing. The same key with a different request (another body or another of the three routes) gets 422; a repeat while the first request is still running gets 409 with `Retry-After`. A request that fails stores nothing, so its key can be sent again. Without the header nothing changes. Queue jobs also take an optional `external_ref` (up to 255 characters, another system's id for the job): it is returned by the queue API and the webhook, `GET /queue/?external_ref=` lists the jobs with it, an order's later runs keep it, and it is in the MQTT relay's queue events and the variables of the Job Added, Job Started and Job Failed notifications.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added
