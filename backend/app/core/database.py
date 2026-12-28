@@ -897,8 +897,9 @@ async def _migrate_encrypt_legacy_secrets() -> None:
     """
     from sqlalchemy import not_, select
 
-    from backend.app.core.encryption import is_encryption_active
+    from backend.app.core.encryption import encrypt_optional, is_encryption_active
     from backend.app.models.oidc_provider import OIDCProvider
+    from backend.app.models.user import User
     from backend.app.models.user_totp import UserTOTP
 
     global _migration_error_count
@@ -923,11 +924,17 @@ async def _migrate_encrypt_legacy_secrets() -> None:
                 select(UserTOTP.id, UserTOTP._secret_enc).where(not_(UserTOTP._secret_enc.like("fernet:%")))
             )
             totp_candidates = [(r[0], r[1]) for r in totp_rows.all()]
+            user_token_candidates = []
+            for column in (User._cloud_token_enc, User._orca_cloud_token_enc):
+                user_rows = await ro.execute(
+                    select(User.id).where(column.isnot(None), column != "", not_(column.like("fernet:%")))
+                )
+                user_token_candidates.extend((r[0], column.key) for r in user_rows.all())
     except Exception:
         logger.error("_migrate_encrypt_legacy_secrets: phase 1 read failed", exc_info=True)
         raise  # B3
 
-    oidc_count = totp_count = error_count = 0
+    oidc_count = totp_count = token_count = error_count = 0
 
     # Phase 2 (write): each row in its own AsyncSession + transaction.
     # Failure of one row does NOT block the others.
@@ -973,12 +980,36 @@ async def _migrate_encrypt_legacy_secrets() -> None:
             )
             error_count += 1
 
+    # Bambu / Orca Cloud tokens on users. The value is read back inside the
+    # write session (not carried over from phase 1) so a token replaced in
+    # between is never overwritten with the old one. Never log the value.
+    for user_id, attr in user_token_candidates:
+        try:
+            async with async_session() as wr:
+                user = await wr.get(User, user_id)
+                if user is None:
+                    continue
+                stored = getattr(user, attr)
+                if stored and not stored.startswith("fernet:"):
+                    setattr(user, attr, encrypt_optional(stored))
+                    await wr.commit()
+                    token_count += 1
+        except Exception:
+            logger.error(
+                "Failed to encrypt %s for user id=%s — skipping",
+                attr,
+                user_id,
+                exc_info=True,
+            )
+            error_count += 1
+
     _migration_error_count = error_count
-    if oidc_count or totp_count:
+    if oidc_count or totp_count or token_count:
         logger.info(
-            "Re-encrypted legacy plaintext secrets: %d OIDC client_secret(s), %d TOTP secret(s)",
+            "Re-encrypted legacy plaintext secrets: %d OIDC client_secret(s), %d TOTP secret(s), %d cloud token(s)",
             oidc_count,
             totp_count,
+            token_count,
         )
     elif error_count == 0:
         logger.debug("_migrate_encrypt_legacy_secrets: no rows needed re-encryption")
@@ -5459,6 +5490,15 @@ async def _run_migrations(conn):
         await _safe_execute(conn, "ALTER TABLE users ADD COLUMN cloud_token_invalid_at DATETIME")
     else:
         await _safe_execute(conn, "ALTER TABLE users ADD COLUMN IF NOT EXISTS cloud_token_invalid_at TIMESTAMP")
+
+    # Migration: the Bambu and Orca Cloud tokens are now encrypted at rest
+    # (``fernet:`` + Fernet ciphertext, ~4/3 the token's length plus overhead),
+    # which no longer fits VARCHAR(500) / VARCHAR(2000). PostgreSQL enforces the
+    # length; SQLite ignores VARCHAR sizes so no-op there. The plaintext rows
+    # are encrypted afterwards by _migrate_encrypt_legacy_secrets().
+    if not is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN cloud_token TYPE TEXT")
+        await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN orca_cloud_token TYPE TEXT")
 
     # Data migration: drop the embedded 3MF Title (`print_name`) from library
     # file metadata so the FileManager displays the filename, not the title (#1489).

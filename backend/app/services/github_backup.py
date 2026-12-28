@@ -569,12 +569,13 @@ class GitHubBackupService:
             orca.append(("global", None))
 
         result = await db.execute(
-            select(User).where(or_(User.cloud_token.isnot(None), User.orca_cloud_token.isnot(None)))
+            select(User).where(or_(User._cloud_token_enc.isnot(None), User._orca_cloud_token_enc.isnot(None)))
         )
         for user in result.scalars().all():
-            if user.cloud_token:
+            # Presence only: the token is decrypted where it is used.
+            if user._cloud_token_enc:
                 bambu.append((f"user-{user.id}", user))
-            if user.orca_cloud_token:
+            if user._orca_cloud_token_enc:
                 orca.append((f"user-{user.id}", user))
 
         return bambu, orca

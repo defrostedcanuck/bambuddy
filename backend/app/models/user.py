@@ -3,10 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Integer, String, func
+from sqlalchemy import DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
+from backend.app.core.encryption import decrypt_optional, encrypt_optional
 from backend.app.utils.local_time import utcnow_naive
 
 if TYPE_CHECKING:
@@ -56,8 +57,21 @@ class User(Base):
     # an API response other than the user's own.
     slicer_access_code: Mapped[str | None] = mapped_column(String(8), nullable=True, unique=True, index=True)
 
-    # Per-user Bambu Cloud credentials (when auth is enabled, each user has their own)
-    cloud_token: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
+    # Per-user Bambu Cloud credentials (when auth is enabled, each user has their own).
+    # The token is encrypted at rest like the TOTP and OIDC secrets
+    # (``core.encryption``, ``fernet:`` prefix). Use ``.cloud_token`` (decrypts on
+    # read, encrypts on write); in Core UPDATEs write ``_cloud_token_enc`` with
+    # ``encrypt_optional``. TEXT because the ciphertext is ~4/3 the token's length.
+    _cloud_token_enc: Mapped[str | None] = mapped_column("cloud_token", Text, nullable=True, default=None)
+
+    @property
+    def cloud_token(self) -> str | None:
+        return decrypt_optional(self._cloud_token_enc)
+
+    @cloud_token.setter
+    def cloud_token(self, value: str | None) -> None:
+        self._cloud_token_enc = encrypt_optional(value)
+
     cloud_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     # "global" or "china"; NULL treated as "global" for legacy rows.
     cloud_region: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
@@ -73,7 +87,17 @@ class User(Base):
     # Per-user Orca Cloud credentials. Unlike Bambu Cloud, Orca uses Supabase PKCE
     # with short-lived access tokens (1h) and rotating single-use refresh tokens,
     # so we store the refresh token + expiry alongside the access token.
-    orca_cloud_token: Mapped[str | None] = mapped_column(String(2000), nullable=True, default=None)
+    # Encrypted at rest exactly like ``cloud_token`` above.
+    _orca_cloud_token_enc: Mapped[str | None] = mapped_column("orca_cloud_token", Text, nullable=True, default=None)
+
+    @property
+    def orca_cloud_token(self) -> str | None:
+        return decrypt_optional(self._orca_cloud_token_enc)
+
+    @orca_cloud_token.setter
+    def orca_cloud_token(self, value: str | None) -> None:
+        self._orca_cloud_token_enc = encrypt_optional(value)
+
     orca_cloud_refresh_token: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     orca_cloud_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     orca_cloud_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
