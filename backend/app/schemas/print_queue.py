@@ -29,6 +29,9 @@ def _blank_label_is_none(value: object) -> object:
 # The user's own label on a job, such as an order number (#3847). Blank clears it.
 QueueLabel = Annotated[Annotated[str, Field(max_length=100)] | None, BeforeValidator(_blank_label_is_none)]
 
+# The id another system gave a job, for an integration to find it again (#4143).
+QueueExternalRef = Annotated[Annotated[str, Field(max_length=255)] | None, BeforeValidator(_blank_label_is_none)]
+
 
 def _naive_utc(value: datetime | None) -> datetime | None:
     try:
@@ -103,6 +106,8 @@ class PrintQueueItemCreate(BaseModel):
     required_filament_types: list[str] | None = None  # Required filament types for model-based assignment
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     label: QueueLabel = None  # The user's own label, such as an order number (#3847)
+    # Another system's id for the job, returned as given and filterable (#4143)
+    external_ref: QueueExternalRef = None
     # Either archive_id OR library_file_id must be provided
     archive_id: int | None = None
     library_file_id: int | None = None
@@ -290,6 +295,7 @@ class PrintQueueItemResponse(BaseModel):
     # "max_wait", waited_seconds, bed / bed_target, chamber / chamber_target.
     preheat_note: dict | None = None
     label: str | None = None
+    external_ref: str | None = None
     status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled"]
     started_at: UTCDatetime
     completed_at: UTCDatetime

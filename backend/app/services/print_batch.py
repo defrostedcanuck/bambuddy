@@ -84,6 +84,9 @@ CLONED_SETTING_COLUMNS = (
     "skip_filament_check",
     # The user's own label, such as an order number (#3847).
     "label",
+    # Another system's id for the job (#4143): an order's later runs are the
+    # same external job.
+    "external_ref",
     # The scheduler bills and budget-checks from it; dispatch_batch checks the
     # dispatcher may use it.
     "cost_center_id",

@@ -69,6 +69,7 @@ async def _announce(db: AsyncSession, item_ids: Sequence[int]) -> None:
                     PrintQueueItem.id,
                     PrintQueueItem.printer_id,
                     PrintQueueItem.target_model,
+                    PrintQueueItem.external_ref,
                     Printer.name.label("printer_name"),
                     PrintArchive.filename.label("archive_filename"),
                     LibraryFile.filename.label("library_filename"),
@@ -107,6 +108,7 @@ async def _announce(db: AsyncSession, item_ids: Sequence[int]) -> None:
                 filename=row.archive_filename or row.library_filename or "",
                 printer_id=row.printer_id,
                 printer_name=row.printer_name,
+                external_ref=row.external_ref,
             )
         except Exception:
             pass  # Don't fail queue add if MQTT fails
@@ -123,6 +125,8 @@ async def _announce(db: AsyncSession, item_ids: Sequence[int]) -> None:
                 db=db,
                 printer_id=printer_id,
                 printer_name=printer_name,
+                # Another system's ids for the jobs (#4143), each once
+                external_ref=", ".join(dict.fromkeys(r.external_ref for r in group if r.external_ref)) or None,
             )
         except Exception as e:
             logger.warning("Queue job added notification failed: %s", e)

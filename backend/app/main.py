@@ -10767,13 +10767,14 @@ async def _close_out_print(printer_id: int, data: dict):
     billing_plate_id: int | None = None
     queue_status = None
     queue_auto_off = False
+    queue_external_ref: str | None = None
     try:
         from backend.app.core.database import run_with_retry
         from backend.app.models.print_queue import PrintQueueItem
 
         async def _update_queue_status(db):
             nonlocal billing_run_id, billing_user_id, billing_cost_center_id, billing_plate_id
-            nonlocal queue_item_id, queue_status, queue_auto_off
+            nonlocal queue_item_id, queue_status, queue_auto_off, queue_external_ref
             result = await db.execute(
                 select(PrintQueueItem)
                 .where(PrintQueueItem.printer_id == printer_id)
@@ -10812,6 +10813,7 @@ async def _close_out_print(printer_id: int, data: dict):
                 billing_cost_center_id = item.cost_center_id
                 billing_plate_id = item.plate_id
                 queue_auto_off = item.auto_off_after
+                queue_external_ref = item.external_ref
                 logger.info("Updated queue item %s status to %s", item.id, queue_status)
 
         await run_with_retry(_update_queue_status, label="queue status update")
@@ -10840,6 +10842,7 @@ async def _close_out_print(printer_id: int, data: dict):
                     printer_id=printer_id,
                     printer_name=printer_info.name if printer_info else "Unknown",
                     status=queue_status,
+                    external_ref=queue_external_ref,
                 )
             except Exception:
                 pass  # Don't fail if MQTT fails
