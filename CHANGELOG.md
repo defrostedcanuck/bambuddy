@@ -2,6 +2,11 @@
 
 All notable changes to Bambuddy will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Print dialog: the slot list says which nozzle each slot feeds (#4119)** — Since #1722 every loaded slot is offered for every filament, but the list only said "A1" or "B2", so on an H2D it was easy to pick a slot on the wrong side. Each slot in the list, and the chosen one, now has the same **L** / **R** badge and tooltip as the filament in that row. Only on printers with two nozzles and no Filament Track Switch (with the switch, slots keep their **[L]** / **[R]** inlet letter, which is the inlet, not the nozzle); external spools keep their **Ext-L** / **Ext-R** names, and the list for several printers is unchanged.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added
